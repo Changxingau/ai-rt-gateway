@@ -1,0 +1,18 @@
+{
+  "tenant": "lp",
+  "domains": {
+    "rail": {
+      "aliases": ["railway"],
+      "streams": {
+        "state.matched": "kafka://redpanda:9092/lp.rail.state.matched.v1",
+        "event.normalized": "kafka://redpanda:9092/lp.rail.event.normalized.v1",
+        "observation.raw": "kafka://redpanda:9092/lp.rail.observation.raw.v1",
+        "topology.segments": "kafka://redpanda:9092/lp.rail.topology.segments.v1"
+      },
+      "tables": {
+        "state.matched": "ch://data.position_matched",
+        "topology.segments": "ch://data.topology_segments"
+      }
+    }
+  }
+}

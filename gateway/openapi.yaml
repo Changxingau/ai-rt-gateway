@@ -1,0 +1,351 @@
+openapi: 3.0.3
+info:
+  title: AI Realtime Data Gateway
+  description: Multi-tenant, AI-native realtime data gateway for streaming and batch data
+  version: 1.0.0
+  contact:
+    name: AI RT Gateway Team
+  license:
+    name: MIT
+
+servers:
+  - url: http://localhost:8080
+    description: Development server
+
+security:
+  - bearerAuth: []
+
+paths:
+  /healthz:
+    get:
+      summary: Health check endpoint
+      security: []
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /graphs/{graph_id}:
+    get:
+      summary: Get topology segments for a graph
+      parameters:
+        - name: graph_id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "LNW"
+        - name: If-None-Match
+          in: header
+          schema:
+            type: string
+          description: ETag for conditional requests
+      responses:
+        '200':
+          description: GeoJSON FeatureCollection of segments
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeatureCollection'
+        '304':
+          description: Not modified (ETag match)
+
+  /assets:
+    get:
+      summary: Get recent asset positions
+      parameters:
+        - name: graph_id
+          in: query
+          required: true
+          schema:
+            type: string
+          example: "LNW"
+        - name: since
+          in: query
+          schema:
+            type: string
+            default: "5m"
+          example: "10m"
+        - name: domain
+          in: query
+          schema:
+            type: string
+            default: "rail"
+      responses:
+        '200':
+          description: Recent asset positions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetsResponse'
+
+  /subscribe:
+    get:
+      summary: Server-Sent Events subscription
+      parameters:
+        - name: stream
+          in: query
+          schema:
+            type: string
+            default: "state.matched"
+        - name: domain
+          in: query
+          schema:
+            type: string
+            default: "rail"
+        - name: graph_id
+          in: query
+          schema:
+            type: string
+        - name: fps
+          in: query
+          schema:
+            type: number
+            minimum: 0.1
+            maximum: 10
+            default: 1
+        - name: fields
+          in: query
+          schema:
+            type: string
+          description: Comma-separated field projection
+          example: "asset_id,lat,lon,ts"
+        - name: Last-Event-ID
+          in: header
+          schema:
+            type: string
+          description: Resume from last event ID
+      responses:
+        '200':
+          description: SSE stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+
+  /sql:
+    post:
+      summary: Execute templated SQL query
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SQLRequest'
+      responses:
+        '200':
+          description: Query results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SQLResponse'
+
+  /sql/templates:
+    get:
+      summary: List available SQL templates
+      responses:
+        '200':
+          description: Available templates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplatesResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: "healthy"
+        version:
+          type: string
+          example: "1.0.0"
+        timestamp:
+          type: string
+          format: date-time
+        services:
+          type: object
+          properties:
+            kafka:
+              type: string
+              example: "healthy"
+            clickhouse:
+              type: string
+              example: "healthy"
+
+    FeatureCollection:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: ["FeatureCollection"]
+        features:
+          type: array
+          items:
+            $ref: '#/components/schemas/Feature'
+
+    Feature:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: ["Feature"]
+        id:
+          type: string
+        geometry:
+          $ref: '#/components/schemas/LineString'
+        properties:
+          type: object
+
+    LineString:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: ["LineString"]
+        coordinates:
+          type: array
+          items:
+            type: array
+            items:
+              type: number
+            minItems: 2
+            maxItems: 2
+
+    AssetsResponse:
+      type: object
+      properties:
+        assets:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssetPosition'
+        count:
+          type: integer
+        timestamp:
+          type: string
+          format: date-time
+
+    AssetPosition:
+      type: object
+      properties:
+        asset_id:
+          type: string
+          example: "LNW-001"
+        ts:
+          type: string
+          format: date-time
+        lat:
+          type: number
+          example: 51.5079
+        lon:
+          type: number
+          example: -0.1281
+        speed:
+          type: number
+          example: 62.4
+        heading:
+          type: number
+          example: 130.0
+        graph_id:
+          type: string
+          example: "LNW"
+        segment_id:
+          type: string
+          example: "LNW-00342"
+        offset_m:
+          type: number
+          example: 187.3
+        direction:
+          type: string
+          example: "up"
+        confidence:
+          type: number
+          example: 0.97
+        metrics:
+          type: object
+        attrs:
+          type: object
+        quality:
+          type: object
+
+    SQLRequest:
+      type: object
+      required:
+        - template_id
+      properties:
+        template_id:
+          type: string
+          example: "recent_positions"
+        params:
+          type: object
+          example:
+            graph_id: "LNW"
+            window: 60
+            limit: 1000
+
+    SQLResponse:
+      type: object
+      properties:
+        template_id:
+          type: string
+        results:
+          type: array
+          items:
+            type: object
+        count:
+          type: integer
+        timestamp:
+          type: string
+          format: date-time
+
+    TemplatesResponse:
+      type: object
+      properties:
+        templates:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              description:
+                type: string
+
+    CloudEvent:
+      type: object
+      properties:
+        specversion:
+          type: string
+          example: "1.0"
+        id:
+          type: string
+          example: "st-LNW-001-1724976000123"
+        type:
+          type: string
+          example: "state.matched.v1"
+        source:
+          type: string
+          example: "ai-rt-gateway"
+        time:
+          type: string
+          format: date-time
+        datacontenttype:
+          type: string
+          example: "application/json"
+        data:
+          $ref: '#/components/schemas/AssetPosition'
