@@ -62,6 +62,14 @@ async function buildApp() {
     };
   });
 
+  // Test token endpoint for development
+  if (process.env.NODE_ENV === 'development') {
+    fastify.get('/api/test-token', async (request, reply) => {
+      const testToken = fastify.auth.generateTestToken('lp', ['read', 'write', 'sql']);
+      return { token: testToken };
+    });
+  }
+
   // Register routes
   await fastify.register(healthRoutes);
   await fastify.register(graphRoutes);

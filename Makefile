@@ -46,6 +46,18 @@ test-gateway: ## Run gateway tests only
 test-matcher: ## Run matcher tests only
 	cd matcher && python -m pytest
 
+test-e2e: ## Run end-to-end integration tests
+	bash scripts/run_all_tests.sh
+
+test-smoke: ## Run basic smoke tests
+	bash scripts/smoke.sh
+
+test-pipeline: ## Validate complete data pipeline
+	bash scripts/validate_pipeline.sh
+
+test-load: ## Run load tests (requires k6)
+	k6 run k6/load_assets.js
+
 # Linting and formatting
 lint: ## Run linters
 	cd gateway && npm run lint

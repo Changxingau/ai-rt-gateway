@@ -133,6 +133,26 @@ All streaming events use CloudEvents envelope:
 
 ## 🧪 Testing & Development
 
+### Complete Test Suite
+```bash
+# Run comprehensive end-to-end tests
+bash scripts/run_all_tests.sh
+
+# Individual test suites
+bash scripts/smoke.sh              # Basic functionality
+bash scripts/validate_pipeline.sh  # Data flow validation
+bash scripts/sql_negative.sh       # Security guardrails
+bash scripts/tenant_isolation.sh   # Multi-tenant isolation
+
+# Load testing (requires k6)
+k6 run k6/load_assets.js
+
+# SSE load testing (requires Node.js)
+cd gateway && npm install eventsource
+node ../scripts/sse_load.js 100
+```
+
+### Development Mode
 ```bash
 # Run all tests
 make test
@@ -148,6 +168,8 @@ make format
 # API testing
 make test-api
 ```
+
+**📋 Test Documentation**: [scripts/README.md](scripts/README.md)
 
 ## 📊 Success Criteria ✅
 
