@@ -5,6 +5,7 @@ This directory contains comprehensive tests to validate all functionality of the
 ## 🎯 Test Coverage
 
 - **Startup & Health**: Container and local service health checks
+- **Database Setup**: ClickHouse table creation and compatibility
 - **Topology Loading**: Graph segments loaded and accessible via API
 - **Data Pipeline**: Raw data → Matching → Storage → API queries
 - **REST API**: All endpoints with proper authentication
@@ -15,11 +16,21 @@ This directory contains comprehensive tests to validate all functionality of the
 - **Load Testing**: Performance under concurrent load
 - **Negative Cases**: Error handling and security boundaries
 
+## 📝 Database Compatibility Notes
+
+The system uses ClickHouse 23.8 which requires some compatibility adjustments:
+- JSON columns are stored as String type (experimental Object type disabled)
+- DateTime values use `YYYY-MM-DD HH:MM:SS` format instead of ISO format
+- H3 cells are converted from hex strings to UInt64 integers for storage
+
 ## 🚀 Quick Start
 
 ### 1. Setup Environment
 
 ```bash
+# Install script dependencies
+pip install -r scripts/requirements.txt
+
 # Set environment variables (optional, will auto-detect)
 export BASE_URL="http://localhost:8080"
 export GRAPH_ID="LNW"
@@ -31,25 +42,53 @@ export JWT_TOKEN=""  # Will be auto-generated if empty
 ```bash
 # Option A: Development setup (recommended)
 docker compose -f docker-compose.dev.yml up -d
-cd gateway && npm install && npm run dev &
+cd gateway && npm install && NODE_ENV=development npm run dev &
 cd ../matcher && pip install -e . && python -m app.main &
 
 # Option B: Full Docker
 docker compose up -d
 ```
 
-### 3. Load Sample Data
+### 3. Initialize Database
 
 ```bash
-# Create and import topology segments
+# Create ClickHouse tables (if not auto-created)
+docker compose exec clickhouse clickhouse-client --query "
+CREATE DATABASE IF NOT EXISTS data;
+
+CREATE TABLE IF NOT EXISTS data.topology_segments (
+    tenant_id LowCardinality(String),
+    domain LowCardinality(String),
+    graph_id LowCardinality(String),
+    segment_id String,
+    geom String,
+    h3_cells Array(UInt64),
+    valid_from DateTime,
+    valid_to DateTime,
+    attrs String
+) ENGINE = ReplacingMergeTree()
+ORDER BY (tenant_id, domain, graph_id, segment_id, valid_from);
+"
+
+# Verify tables exist
+docker compose exec clickhouse clickhouse-client --query "SHOW TABLES FROM data"
+```
+
+### 4. Load Sample Data
+
+```bash
+# Create data directory and sample segments
+mkdir -p data
 python ingest/import_segments.py --create-sample data/sample_segments.geojson
+
+# Import segments into ClickHouse
 python ingest/import_segments.py --tenant lp --domain rail --graph LNW --geojson data/sample_segments.geojson
 
 # Start data generator
 python ingest/generator.py --tenant lp --domain rail --graph LNW --topic lp.rail.observation.raw.v1 --rate 2.0 &
 ```
 
-### 4. Run All Tests
+### 5. Run All Tests
 
 ```bash
 # Complete test suite (recommended)

@@ -8,6 +8,7 @@ This guide will get you up and running with the AI-native realtime data gateway 
 - Python 3.11+ (for ingest tools)
 - Node.js 20+ (for development)
 - curl (for testing)
+- jq (for JSON parsing in scripts)
 
 ## Quick Start
 
@@ -31,9 +32,11 @@ docker compose -f docker-compose.dev.yml up -d
 cd gateway && npm install
 cd ../matcher && pip install -e .
 cd ../ingest && pip install -r requirements.txt
+cd ../scripts && pip install -r requirements.txt
 
 # 3. Run services locally
-cd gateway && npm run dev &
+# cd gateway && npm run dev &
+cd gateway && NODE_ENV=development npm run dev &
 cd matcher && python -m app.main &
 ```
 
@@ -42,9 +45,58 @@ Services will be available at:
 - ClickHouse: http://localhost:8123
 - Redpanda Console: http://localhost:9644
 
-### 2. Load Sample Data
+### 2. Initialize Database
 
 ```bash
+# Create ClickHouse tables (if not auto-created)
+docker compose exec clickhouse clickhouse-client --query "
+CREATE DATABASE IF NOT EXISTS data;
+
+CREATE TABLE IF NOT EXISTS data.topology_segments (
+    tenant_id LowCardinality(String),
+    domain LowCardinality(String),
+    graph_id LowCardinality(String),
+    segment_id String,
+    geom String,
+    h3_cells Array(UInt64),
+    valid_from DateTime,
+    valid_to DateTime,
+    attrs String
+) ENGINE = ReplacingMergeTree()
+ORDER BY (tenant_id, domain, graph_id, segment_id, valid_from);
+
+CREATE TABLE IF NOT EXISTS data.position_matched (
+    tenant_id LowCardinality(String),
+    domain LowCardinality(String),
+    asset_id String,
+    ts DateTime64(3),
+    lat Float64,
+    lon Float64,
+    speed Float32,
+    heading Float32,
+    graph_id LowCardinality(String),
+    segment_id String,
+    offset_m Float32,
+    direction LowCardinality(String),
+    confidence Float32,
+    metrics String,
+    attrs String,
+    quality String
+) ENGINE = MergeTree()
+PARTITION BY toDate(ts)
+ORDER BY (tenant_id, domain, graph_id, ts, asset_id);
+"
+
+# Verify tables were created
+docker compose exec clickhouse clickhouse-client --query "SHOW TABLES FROM data"
+```
+
+### 3. Load Sample Data
+
+```bash
+# Create data directory
+mkdir -p data
+
 # Create sample topology segments
 python ingest/import_segments.py --create-sample data/sample_segments.geojson
 
@@ -56,7 +108,7 @@ python ingest/import_segments.py \
   --geojson data/sample_segments.geojson
 ```
 
-### 3. Start Data Generation
+### 4. Start Data Generation
 
 ```bash
 # Generate synthetic train positions (in background)
@@ -68,11 +120,12 @@ python ingest/generator.py \
   --rate 2.0 &
 ```
 
-### 4. Test the API
+### 5. Test the API
 
 ```bash
-# Get a test JWT token (check gateway logs for the token)
-export JWT_TOKEN="<token-from-gateway-logs>"
+# Get a test JWT token
+export JWT_TOKEN=$(curl -s http://localhost:8080/api/test-token | jq -r '.token')
+# Or check gateway logs: docker compose logs gateway | grep "Test JWT"
 
 # Test health endpoint (no auth required)
 curl http://localhost:8080/healthz
@@ -90,7 +143,7 @@ curl -N -H "Authorization: Bearer $JWT_TOKEN" \
   "http://localhost:8080/subscribe?stream=state.matched&domain=rail&graph_id=LNW"
 ```
 
-### 5. Execute SQL Queries
+### 6. Execute SQL Queries
 
 ```bash
 # Query recent positions using templated SQL

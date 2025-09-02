@@ -8,7 +8,7 @@ import json
 import argparse
 import httpx
 import h3
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Dict, Any
 
 
@@ -22,8 +22,8 @@ def line_to_h3_cells(coordinates: List[List[float]], h3_level: int = 9) -> List[
         end = coordinates[i + 1]
         
         # Add cells for start and end points
-        cells.add(h3.geo_to_h3(start[1], start[0], h3_level))
-        cells.add(h3.geo_to_h3(end[1], end[0], h3_level))
+        cells.add(h3.latlng_to_cell(start[1], start[0], h3_level))
+        cells.add(h3.latlng_to_cell(end[1], end[0], h3_level))
         
         # Sample intermediate points for longer segments
         distance = ((end[0] - start[0])**2 + (end[1] - start[1])**2)**0.5
@@ -33,9 +33,9 @@ def line_to_h3_cells(coordinates: List[List[float]], h3_level: int = 9) -> List[
                 t = j / samples
                 lat = start[1] + t * (end[1] - start[1])
                 lon = start[0] + t * (end[0] - start[0])
-                cells.add(h3.geo_to_h3(lat, lon, h3_level))
+                cells.add(h3.latlng_to_cell(lat, lon, h3_level))
     
-    # Convert to integers for ClickHouse
+    # Convert hex strings to integers for ClickHouse UInt64 array
     return [int(cell, 16) for cell in cells]
 
 
@@ -62,7 +62,7 @@ async def import_geojson(
     
     # Prepare data for insertion
     rows = []
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     
     for i, feature in enumerate(features):
         if feature.get('geometry', {}).get('type') != 'LineString':
@@ -85,7 +85,7 @@ async def import_geojson(
             'segment_id': segment_id,
             'geom': json.dumps(feature['geometry']),
             'h3_cells': h3_cells,
-            'valid_from': now.isoformat(),
+            'valid_from': now.strftime('%Y-%m-%d %H:%M:%S'),
             'valid_to': '2099-12-31 23:59:59',  # Far future
             'attrs': json.dumps(properties),
         }
@@ -100,13 +100,14 @@ async def import_geojson(
     
     # Insert into ClickHouse
     async with httpx.AsyncClient() as client:
+        # Use proper ClickHouse HTTP interface
         insert_sql = "INSERT INTO data.topology_segments FORMAT JSONEachRow"
         body = '\n'.join(json.dumps(row) for row in rows)
         
         response = await client.post(
-            clickhouse_url,
-            content=insert_sql + '\n' + body,
-            headers={'Content-Type': 'application/json'},
+            f"{clickhouse_url}/?query={insert_sql}",
+            content=body,
+            headers={'Content-Type': 'application/x-ndjson'},
         )
         
         if response.status_code != 200:
@@ -183,9 +184,9 @@ def create_sample_geojson(output_path: str) -> None:
 
 async def main():
     parser = argparse.ArgumentParser(description="Import GeoJSON segments to ClickHouse")
-    parser.add_argument("--tenant", required=True, help="Tenant ID")
+    parser.add_argument("--tenant", help="Tenant ID")
     parser.add_argument("--domain", default="rail", help="Domain name")
-    parser.add_argument("--graph", required=True, help="Graph ID")
+    parser.add_argument("--graph", help="Graph ID")
     parser.add_argument("--geojson", help="Path to GeoJSON file")
     parser.add_argument("--clickhouse", default="http://localhost:8123", 
                        help="ClickHouse URL")
@@ -198,8 +199,15 @@ async def main():
         create_sample_geojson(args.create_sample)
         return
     
+    # For import operations, require tenant, graph, and geojson
+    if not args.tenant:
+        parser.error("--tenant is required for import operations")
+    
+    if not args.graph:
+        parser.error("--graph is required for import operations")
+    
     if not args.geojson:
-        parser.error("--geojson is required unless using --create-sample")
+        parser.error("--geojson is required for import operations")
     
     await import_geojson(
         geojson_path=args.geojson,

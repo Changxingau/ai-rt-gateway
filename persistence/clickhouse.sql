@@ -18,9 +18,9 @@ CREATE TABLE IF NOT EXISTS data.position_matched (
     offset_m Float32,
     direction LowCardinality(String),
     confidence Float32,
-    metrics JSON,
-    attrs JSON,
-    quality JSON
+    metrics String, -- JSON stored as String (ClickHouse 23.8 compatibility)
+    attrs String,   -- JSON stored as String (ClickHouse 23.8 compatibility)
+    quality String  -- JSON stored as String (ClickHouse 23.8 compatibility)
 ) ENGINE = MergeTree()
 PARTITION BY toDate(ts)
 ORDER BY (tenant_id, domain, graph_id, ts, asset_id);
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS data.topology_segments (
     h3_cells Array(UInt64),
     valid_from DateTime,
     valid_to DateTime,
-    attrs JSON
+    attrs String -- JSON stored as String (ClickHouse 23.8 compatibility)
 ) ENGINE = ReplacingMergeTree()
 ORDER BY (tenant_id, domain, graph_id, segment_id, valid_from);
 

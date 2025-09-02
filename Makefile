@@ -68,7 +68,11 @@ format: ## Format code
 	cd matcher && black app/ && ruff --fix app/
 
 # Data operations
-sample-data: ## Create sample GeoJSON data
+setup-data: ## Setup complete sample data (create + import)
+	bash scripts/setup_data.sh
+
+sample-data: ## Create sample GeoJSON data only
+	mkdir -p data
 	python ingest/import_segments.py --create-sample data/sample_segments.geojson
 
 load-segments: ## Load sample segments into ClickHouse
@@ -116,8 +120,8 @@ status: ## Show service status
 	@echo "Matcher Health: http://localhost:8000/healthz"
 
 # Quick setup
-quickstart: build up sample-data load-segments ## Complete quickstart setup
+quickstart: build up setup-data ## Complete quickstart setup
 	@echo "\n✅ Quickstart complete!"
 	@echo "Services are starting up... wait 30-60 seconds then run:"
-	@echo "  make test-api"
 	@echo "  make generate-data"
+	@echo "  make test-e2e"
